@@ -58,6 +58,7 @@ def test_dsh_dispatch_writes_prompt_and_runs(monkeypatch, hub_config) -> None:
         captured["command"] = command
         captured["cwd"] = kwargs["cwd"]
         captured["timeout"] = kwargs["timeout"]
+        captured["env"] = kwargs["env"]
         return ProcessResult(
             exit_code=0,
             timed_out=False,
@@ -87,6 +88,41 @@ def test_dsh_dispatch_writes_prompt_and_runs(monkeypatch, hub_config) -> None:
     assert str(prompt_path) in captured["command"]
     assert captured["timeout"] == 17
     assert captured["cwd"] == Path(task.worktree_path)
+    assert captured["env"]["DSH_PERMISSION_MODE"] == "danger-full-access"
+
+
+def test_adapter_env_overrides_repo_env(monkeypatch, hub_config) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_run(command, **kwargs) -> ProcessResult:
+        captured["env"] = kwargs["env"]
+        return ProcessResult(
+            exit_code=0,
+            timed_out=False,
+            log_path=Path(kwargs["log_path"]),
+            output_tail="ok",
+            duration_sec=0.1,
+        )
+
+    monkeypatch.setattr(dsh_adapter_mod, "run_command", fake_run)
+    from core.config import RepoConfig
+
+    settings = AdapterConfig(
+        name="dsh",
+        cmd_template="dsh headless {prompt_file}",
+        env={"MODE": "adapter", "EXTRA": "adapter"},
+    )
+    repo = RepoConfig(
+        repo_id="demo",
+        path=hub_config.repos["demo"].path,
+        env={"MODE": "repo", "REPO_ONLY": "repo"},
+    )
+    adapter = DshAdapter(settings, hub_config.paths)
+    task = _task(hub_config)
+    adapter.dispatch(task, repo, task.worktree_path)
+    assert captured["env"]["MODE"] == "adapter"
+    assert captured["env"]["EXTRA"] == "adapter"
+    assert captured["env"]["REPO_ONLY"] == "repo"
 
 
 def test_dsh_timeout_raises(monkeypatch, hub_config) -> None:

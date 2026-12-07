@@ -25,6 +25,12 @@ adapters:
   dsh:
     cmd_template: >-
       dsh headless "请读取并严格执行 {prompt_file} 中的任务指令。只在当前工作目录内修改允许的文件；完成后用中文简要说明改动内容和已运行的测试。"
+    env:
+      # 本机 Windows 沙箱 ACL runner 在 worktree 上执行命令时 grantWrite 失败
+      # （SetNamedSecurityInfoW failed Win32 5），会拒绝所有 shell 命令；
+      # 这里关闭 DSH 沙箱。隔离性仍由独立 worktree + allowed_files 白名单 +
+      # 本地门禁 + DeepSeek 盲审保证，执行完的合并仍需人工 approve_task。
+      DSH_PERMISSION_MODE: danger-full-access
   # Antigravity 为人工热交接，无需命令模板。
   antigravity: {}
   # WorkBuddy 双模：mode=auto 走 CLI 子进程，mode=handoff 走热交接。

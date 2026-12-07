@@ -74,6 +74,7 @@ def write_config(
     exec_timeout_sec: int = 60,
     workbuddy_mode: str = "handoff",
     review_max_diff_chars: int = 4000,
+    local_files: list[str] | None = None,
 ) -> Path:
     config_dir = root / "config"
     config_dir.mkdir(parents=True, exist_ok=True)
@@ -85,6 +86,8 @@ def write_config(
             "test_timeout_sec": test_timeout_sec,
         }
     }
+    if local_files is not None:
+        repos["demo"]["local_files"] = local_files
     repos_file = config_dir / "repos.yaml"
     repos_file.write_text(
         yaml.safe_dump({"repos": repos}, allow_unicode=True, sort_keys=False),
@@ -104,7 +107,10 @@ def write_config(
             "max_diff_chars": review_max_diff_chars,
         },
         "adapters": {
-            "dsh": {"cmd_template": 'dsh headless "读取 {prompt_file} 并执行"'},
+            "dsh": {
+                "cmd_template": 'dsh headless "读取 {prompt_file} 并执行"',
+                "env": {"DSH_PERMISSION_MODE": "danger-full-access"},
+            },
             "antigravity": {},
             "workbuddy": {"mode": workbuddy_mode},
         },

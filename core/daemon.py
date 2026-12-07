@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,7 @@ from core.git_ops import (
     create_worktree,
     delete_branch,
     is_git_repo,
+    is_ignored,
     merge_branch,
     remove_worktree,
     resolve_commit,
@@ -362,6 +364,7 @@ class Daemon:
         if task.worktree_path:
             existing = Path(task.worktree_path)
             if existing.exists() and is_git_repo(existing):
+                self._sync_local_files(repo, existing)
                 return task, existing
             logger.warning(
                 "任务工作树丢失，尝试重建 task_id=%s path=%s", task.task_id, existing
@@ -383,6 +386,7 @@ class Daemon:
         worktree = self.paths.worktree_path(task.task_id)
         delete_branch(repo.path, branch)
         create_worktree(repo.path, worktree, branch, base_commit)
+        self._sync_local_files(repo, worktree)
         updated = self.store.update_task(
             task.task_id,
             expected_version=task.version,
@@ -392,6 +396,27 @@ class Daemon:
             base_commit=base_commit,
         )
         return updated, worktree
+
+    def _sync_local_files(self, repo: Any, worktree: Path) -> None:
+        """把主仓库的本地忽略文件（如 .env.keys）同步到 worktree。
+
+        门禁测试可能在干净检出里读取这些文件；同时强制它们必须是仓库忽略文件，
+        避免被 commit_all 提交或触发白名单越界。
+        """
+        for relative in getattr(repo, "local_files", ()) or ():
+            source = Path(repo.path) / relative
+            if not source.is_file():
+                logger.debug("local_files 源文件不存在，跳过: %s", source)
+                continue
+            if not is_ignored(worktree, relative):
+                raise GitError(
+                    f"local_files 必须是仓库忽略文件（否则可能被提交）: {relative}"
+                )
+            target = worktree / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            logger.info("已同步本地忽略文件到工作树: %s", relative)
+
 
     def _run_gate(self, task: Task) -> None:
         if task.state is TaskState.EXECUTING_AUTO:

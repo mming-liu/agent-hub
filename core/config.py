@@ -32,6 +32,8 @@ class RepoConfig:
     test_timeout_sec: int = 900
     enabled: bool = True
     env: dict[str, str] = field(default_factory=dict)
+    #: 从主仓库复制到干净 worktree 的本地忽略文件（如 .env.keys），必须是仓库忽略文件。
+    local_files: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,7 @@ class AdapterConfig:
     name: str
     cmd_template: str | None = None
     mode: str | None = None
+    env: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,20 @@ def _load_repos(paths: HubPaths) -> dict[str, RepoConfig]:
         env = entry.get("env") or {}
         if not isinstance(env, dict):
             raise ConfigError(f"仓库 {repo_id} 的 env 必须是映射")
+        local_files_raw = entry.get("local_files") or []
+        if not isinstance(local_files_raw, (list, tuple)):
+            raise ConfigError(f"仓库 {repo_id} 的 local_files 必须是数组")
+        local_files: list[str] = []
+        for item in local_files_raw:
+            if not isinstance(item, str) or not item.strip():
+                raise ConfigError(f"仓库 {repo_id} 的 local_files 元素必须是非空字符串")
+            normalized = item.strip().replace("\\", "/")
+            if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
+                raise ConfigError(f"仓库 {repo_id} 的 local_files 必须是仓库相对路径: {item!r}")
+            parts = [part for part in normalized.split("/") if part not in ("", ".")]
+            if not parts or ".." in parts or any(char in normalized for char in "*?[]"):
+                raise ConfigError(f"仓库 {repo_id} 的 local_files 非法路径: {item!r}")
+            local_files.append("/".join(parts))
         repos[repo_id] = RepoConfig(
             repo_id=repo_id,
             path=repo_path,
@@ -163,6 +180,7 @@ def _load_repos(paths: HubPaths) -> dict[str, RepoConfig]:
             ),
             enabled=bool(entry.get("enabled", True)),
             env={str(key): str(value) for key, value in env.items()},
+            local_files=tuple(local_files),
         )
     return repos
 
@@ -196,7 +214,16 @@ def _load_system(paths: HubPaths) -> SystemConfig:
         mode = raw.get("mode", defaults.mode)
         if mode is not None:
             mode = str(mode).strip().lower()
-        adapters[name] = AdapterConfig(name=name, cmd_template=cmd_template, mode=mode)
+        raw_env = raw.get("env") or {}
+        if not isinstance(raw_env, dict):
+            raise ConfigError(f"system.yaml 的 adapters.{name}.env 必须是映射")
+        env = {str(key): str(value) for key, value in raw_env.items()}
+        adapters[name] = AdapterConfig(
+            name=name,
+            cmd_template=cmd_template,
+            mode=mode,
+            env=env,
+        )
 
     workbuddy = adapters["workbuddy"]
     if workbuddy.mode not in {"auto", "handoff"}:

@@ -133,6 +133,20 @@ def remove_worktree(
     logger.info("已清理工作树 branch=%s path=%s", branch, target)
 
 
+def is_ignored(repo_path: str | Path, relative_path: str) -> bool:
+    """判断相对路径是否被仓库 .gitignore 忽略（用于校验 local_files 安全）。"""
+    try:
+        result = _run(
+            ["check-ignore", "-q", relative_path],
+            cwd=repo_path,
+            check=False,
+            timeout=15,
+        )
+    except GitError:
+        return False
+    return result.returncode == 0
+
+
 def changed_files(worktree_path: str | Path, base_commit: str) -> list[str]:
     """返回相对工作树的变更文件（已跟踪 diff + 未忽略的新文件）。"""
     tracked = _run(

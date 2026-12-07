@@ -53,10 +53,12 @@ agent-hub/
 │   ├── antigravity_adapter.py
 │   └── workbuddy_adapter.py
 ├── prompts/review_system.txt   # DeepSeek 盲审提示词（可按团队规范调整）
+├── examples/
+│   └── first-task-aivideo.md   # aivideo 零风险首单（可直接交给 Gemini 大脑）
 ├── scripts/
 │   ├── start_daemon.ps1        # 前台启动
 │   └── install_autostart.ps1   # 注册/移除登录自启
-├── tests/                      # 95 个 pytest 用例
+├── tests/                      # 105 个 pytest 用例
 ├── state/<task_id>/            # 运行时：meta.json / spec.md / prompt / 日志 / review
 ├── logs/daemon.log             # 运行时日志（5MB × 5 轮转）
 └── .worktrees/<task_id>/       # 每个任务的隔离工作树
@@ -68,6 +70,10 @@ agent-hub/
 cd C:\myFloders\git\agent-hub
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Gemini 大脑（Gemini CLI，需要 Node.js >= 20）
+npm install -g @google/gemini-cli
+gemini --version
 ```
 
 > `requirements.txt` 固定了 `mcp>=1.2,<2`：本项目使用 1.x 的 `FastMCP` 接口，mcp 2.x 已将其改名为 `MCPServer`。
@@ -81,10 +87,23 @@ repos:
   aivideo:
     path: C:/myFloders/git/aiVideo   # 仓库绝对路径（也可相对 Agent Hub 根目录）
     default_branch: master           # 合并目标分支，也作为 worktree 基线
-    test_cmd: python -m pytest -q    # 本地门禁命令（worktree 根目录执行，exit 0 才通过）
+    test_cmd: >-                     # 本地门禁命令（worktree 根目录执行，exit 0 才通过）
+      python -m pytest -q -p no:cacheprovider
+      tests/shared tests/tools tests/test_content_binding_ratchet.py
     test_timeout_sec: 900
     enabled: true                    # 可选，false 时只展示、不可派单
+    local_files:                     # 可选：复制到干净 worktree 的本地忽略文件
+      - .env.keys
+      - .env
 ```
+
+> **门禁命令怎么选**：门禁在每个任务的干净 worktree 里跑，必须**基线全绿且足够快**。
+> 大仓库（如 aivideo 全量 5588 用例、历史基线未知，且本机删除审计会打断单进程全量）
+> 建议先用稳定的子集作为门禁（示例约 60s），需要更严格时再扩大到全量并预留 10–20 分钟超时。
+>
+> **`local_files` 的用途**：`.env.keys` 这类被 gitignore 的本地文件不会进入新建的 worktree，
+> 但测试可能需要。Agent Hub 会在创建 worktree 后从主仓库复制这些文件；**只允许仓库忽略的文件**，
+> 否则会拒绝执行（避免密钥被提交或触发白名单越界）。注意这些文件会随 worktree 保留到任务结束。
 
 ### 2.2 `config/system.yaml` —— 全局参数
 
@@ -96,11 +115,17 @@ repos:
 | `daemon.debounce_ms` | meta.json 变更防抖窗口 | 500 |
 | `review.base_url/model/timeout_sec/max_diff_chars` | DeepSeek 盲审参数 | `deepseek-chat` |
 | `adapters.dsh.cmd_template` | DSH 命令模板，支持 `{prompt_file}` `{worktree_path}` `{repo_path}` `{task_id}` `{attempt}` | `dsh headless "…{prompt_file}…"` |
+| `adapters.dsh.env` | 传给执行器子进程的环境变量（覆盖仓库级 `env`） | `DSH_PERMISSION_MODE=danger-full-access` |
 | `adapters.workbuddy.mode` | `auto`（CLI 子进程）/ `handoff`（热交接） | `handoff` |
 | `adapters.antigravity` | 热交接，无需命令模板 | `{}` |
 
 > `dsh` / `workbuddy` 若不在 PATH，请把 `cmd_template` 写成可执行文件绝对路径。
 > DSH 的 `cmd_template` 采用 `dsh headless "<提示词>"` 单次任务模式，`prompt_file` 是绝对路径。
+> **Windows 沙箱说明**：本机 DSH 的 `workspace-write` 沙箱 runner 在 worktree 上执行命令时
+> 会报 `SetNamedSecurityInfoW failed (Win32 5): grantWrite(...)` 并拒绝所有 shell 命令，
+> 因此默认用 `DSH_PERMISSION_MODE=danger-full-access` 关闭 DSH 自身沙箱。隔离性仍由
+> 「独立 worktree + `allowed_files` 白名单 + 本地门禁 + 盲审」保证，且合并必须人工批准；
+> 若你的机器沙箱正常，可删除该 env 以恢复 `workspace-write`。
 
 ### 2.3 DeepSeek API Key
 
@@ -171,7 +196,8 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 
 ## 5. 在 Gemini 中注册 MCP Server
 
-编辑 `C:\Users\<用户名>\.gemini\settings.json`（全局）或项目级 `<项目>\.gemini\settings.json`：
+先安装 Gemini CLI（见第 1 节），编辑 `C:\Users\<用户名>\.gemini\settings.json`（用户级）或项目级
+`<项目>\.gemini\settings.json`：
 
 ```json
 {
@@ -182,17 +208,41 @@ $env:DEEPSEEK_API_KEY = "sk-..."
       "cwd": "C:/myFloders/git/agent-hub",
       "env": {
         "AGENT_HUB_ROOT": "C:/myFloders/git/agent-hub",
-        "DEEPSEEK_API_KEY": "sk-替换为你的DeepSeek官方APIKey",
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1"
-      }
+      },
+      "timeout": 30000,
+      "trust": true
     }
   }
 }
 ```
 
-把手册第一部分（`agent_hub.md` 的「Gemini 大脑 System Prompt」）配置为 Gemini 系统指令或项目
-`GEMINI.md`，即可获得「先查后派、先对齐再下发、追踪汇报、放行打回」的标准工作流。
+要点：
+- **必须配置 `cwd`**：Gemini 以用户当前目录启动 stdio 服务器，`cwd` 保证 `-m core.mcp_server`
+  能在任意项目目录下找到 `core` 包。Gemini CLI 出于安全会**拦截 `PYTHONPATH`**，不要依赖它。
+- `DEEPSEEK_API_KEY` 建议用用户级环境变量（见 2.3），daemon 与 MCP Server 都会继承；
+  不要把真实 Key 写进 `settings.json`。
+- `trust: true` 跳过 MCP 工具的逐次确认；真正的发布闸门仍是 `approve_task`。
+- Gemini CLI 对**未信任目录**会禁用全部 MCP Server：第一次在某个目录运行 `gemini` 时按提示
+  选择信任（也可写入 `~/.gemini/trustedFolders.json`，值为 `"TRUST_FOLDER"`）。
+
+验证连接（任意已信任目录）：
+
+```powershell
+gemini mcp list
+# 期望输出：✓ agent-hub: ... (stdio) - Connected
+```
+
+把手册第一部分（`agent_hub.md` 的「Gemini 大脑 System Prompt」）配置为 Gemini 系统指令或
+项目 `GEMINI.md`，即可获得「先查后派、先对齐再下发、追踪汇报、放行打回」的标准工作流。
+推荐写入全局 `~/.gemini/GEMINI.md`（本机已写入），这样在任何目录启动 Gemini 都是同一个大脑。
+
+## 5.1 首单验收（零风险）
+
+配好 `DEEPSEEK_API_KEY` 并启动守护进程后，用 [examples/first-task-aivideo.md](examples/first-task-aivideo.md)
+在 `aivideo` 上跑第一单：只新增 `tests/shared/test_error_fmt.py`，完整走通
+「创建 → 批准 → DSH 执行 → 门禁 → 盲审 → 批准合并 → worktree 清理」。跑通即代表底座正式服役。
 
 ### MCP 工具
 
@@ -227,7 +277,10 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 # 3) MCP Server 自检（应列出 6 个工具）
 .\.venv\Scripts\python.exe -m core.mcp_server --check
 
-# 4) Gemini 内输入 /mcp，确认 agent-hub 已连接并列出 6 个工具；
+# 4) Gemini MCP 连接自检（应显示 agent-hub - Connected）
+gemini mcp list
+
+# 5) 在已信任目录启动 Gemini，输入 /mcp 确认 6 个工具在线；
 #    再说一句「调用 list_repos 看看当前托管了哪些仓库」验证闭环。
 ```
 
@@ -238,8 +291,8 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 ```
 
 覆盖：状态机/乐观锁并发、Spec 校验、Git worktree 与合并、白名单门禁（含超时）、通知降级、
-盲审 JSON 容错、三个执行器适配器、防抖队列、崩溃恢复、两条端到端路径
-（正常合并到 `DONE` 且清理工作树；连续两次失败精确进入 `BLOCKED` 且不再执行第三次）、
+盲审 JSON 容错、三个执行器适配器、适配器环境变量与 `local_files` 同步、防抖队列、崩溃恢复、
+两条端到端路径（正常合并到 `DONE` 且清理工作树；连续两次失败精确进入 `BLOCKED` 且不再执行第三次）、
 MCP 6 个工具的完整状态跃迁与参数校验。
 
 ## 8. 常见排错
@@ -254,13 +307,18 @@ MCP 6 个工具的完整状态跃迁与参数校验。
 | 门禁报「白名单越界」 | 执行器改动了 `allowed_files` 之外的文件；反馈会列出具体路径，返工即可 |
 | 主仓库有未提交改动导致合并失败 | 自动合并要求主仓库已跟踪文件干净（`git status --porcelain -uno` 为空） |
 | 桌面通知/剪贴板不可用 | 自动降级为日志，不影响主流程（`winotify` 需要 Windows） |
+| DSH 执行时所有 shell 命令报 `SetNamedSecurityInfoW failed (Win32 5): grantWrite(...)` | 本机 Windows 沙箱 ACL runner 无法在工作树授权；已在 `config/system.yaml` 用 `DSH_PERMISSION_MODE=danger-full-access` 关闭 DSH 沙箱。若想恢复沙箱，修复该目录 ACL 或删除该 env |
+| Gemini 显示 `MCP servers are configured but disabled because this folder is untrusted` | 该目录未被信任；在目录中运行 `gemini` 按提示信任，或把目录加入 `~/.gemini/trustedFolders.json`（`"TRUST_FOLDER"`） |
+| Gemini 报 `Blocked dangerous environment variable override ... PYTHONPATH` | 改用 MCP 配置里的 `cwd` 指定项目根目录，不要用 `PYTHONPATH` |
 | MCP 工具调用卡住不返回（自建工具时） | 工具线程中 `subprocess` 继承 MCP 的 stdin 协议管道会挂起；本项目 `git_ops` / `process` 已统一 `stdin=DEVNULL`，自行扩展时也必须这样做 |
 | `state/` 或 `logs/` 不该提交 | 已在 `.gitignore` 忽略；任务目录仅本机运行态 |
 | 需要人工排查 BLOCKED | 任务 worktree 保留在 `.worktrees/<task_id>/`，日志在 `state/<task_id>/` 与 `logs/daemon.log` |
 
 ## 9. 设计约束（安全边界）
 
-1. **隔离**：每个任务使用独立 worktree + 独立分支 `agenthub/<task_id>`，主仓库不会被执行器直接改动。
+1. **隔离**：每个任务使用独立 worktree + 独立分支 `agenthub/<task_id>`，主仓库不会被执行器直接改动；
+   DSH 自身沙箱在本机被 `DSH_PERMISSION_MODE=danger-full-access` 关闭，因此边界由
+   「worktree + 白名单门禁 + 人工合并」三层保证。
 2. **白名单**：门禁在跑测试前先检查变更文件，任何越界改动直接判失败并回到执行器返工。
 3. **双重把关**：本地测试通过后仍需 DeepSeek 盲审通过，才算 `READY_TO_MERGE`；合并永远需要人工 `approve_task`。
 4. **不可重复推进**：所有状态变更都经过 `StateStore.transition_task` 的 FileLock + `expected_version` 乐观锁。

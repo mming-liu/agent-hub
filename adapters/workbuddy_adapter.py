@@ -53,7 +53,7 @@ class WorkbuddyAdapter(BaseAdapter):
             cwd=worktree,
             timeout=self.exec_timeout_sec,
             log_path=log_path,
-            env=repo.env,
+            env=self.process_env(repo),
             shell=True,
         )
         detail = {

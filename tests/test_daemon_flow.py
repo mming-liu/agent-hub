@@ -32,12 +32,15 @@ class RecordingNotifier(Notifier):
 class FakeAdapter:
     """在允许的文件白名单里写入改动，模拟执行器完成工作。"""
 
-    def __init__(self, calls: list | None = None, *, fail: bool = False) -> None:
+    def __init__(self, calls: list | None = None, *, fail: bool = False, observe=None) -> None:
         self.calls: list[tuple[str, int]] = calls if calls is not None else []
         self.fail = fail
+        self.observe = observe
 
     def dispatch(self, task, repo, worktree_path) -> DispatchResult:
         self.calls.append((task.task_id, task.attempt))
+        if self.observe is not None:
+            self.observe(worktree_path)
         if self.fail:
             raise AdapterError("模拟执行器崩溃")
         (Path(worktree_path) / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
@@ -183,6 +186,59 @@ def test_adapter_failure_retries_then_blocks(hub_config, service) -> None:
     assert [attempt for _, attempt in adapter.calls] == [1, 2]
     task = daemon.store.load_task(task_id)
     assert task.last_feedback and "执行失败" in task.last_feedback
+
+
+def test_local_ignored_files_synced_into_worktree(tmp_path, repo) -> None:
+    (repo / ".gitignore").write_text(".env.keys\n", encoding="utf-8")
+    git(["add", ".gitignore"], repo)
+    git(["commit", "-m", "ignore local env"], repo)
+    (repo / ".env.keys").write_text("SECRET_KEY=1\n", encoding="utf-8")
+
+    root = write_config(
+        tmp_path / "hub-local-files",
+        repo,
+        local_files=[".env.keys"],
+    )
+    config = HubConfig.load(root)
+    config.paths.ensure_runtime_dirs()
+    store = StateStore(config.paths)
+    service = AgentHubService(config, store=store, notifier=Notifier(enabled=False))
+
+    observed: dict[str, object] = {}
+
+    def observe(worktree_path) -> None:
+        env_file = Path(worktree_path) / ".env.keys"
+        observed["exists"] = env_file.exists()
+        observed["content"] = env_file.read_text(encoding="utf-8") if env_file.exists() else None
+
+    adapter = FakeAdapter(observe=observe)
+    daemon = _make_daemon(config, adapter=adapter, reviewer=FakeReviewer(), store=store)
+    task_id = _submit(service)
+    assert service.approve_task(task_id)["ok"]
+    assert daemon.process_task(task_id) is TaskState.READY_TO_MERGE
+    assert observed["exists"] is True
+    assert observed["content"] == "SECRET_KEY=1\n"
+
+
+def test_local_files_must_be_gitignored(tmp_path, repo) -> None:
+    (repo / ".env.keys").write_text("SECRET_KEY=1\n", encoding="utf-8")
+
+    root = write_config(
+        tmp_path / "hub-local-files-bad",
+        repo,
+        local_files=[".env.keys"],
+    )
+    config = HubConfig.load(root)
+    config.paths.ensure_runtime_dirs()
+    store = StateStore(config.paths)
+    service = AgentHubService(config, store=store, notifier=Notifier(enabled=False))
+    daemon = _make_daemon(config, reviewer=FakeReviewer(), store=store)
+
+    task_id = _submit(service)
+    assert service.approve_task(task_id)["ok"]
+    assert daemon.process_task(task_id) is TaskState.BLOCKED
+    task = store.load_task(task_id)
+    assert task.error and "local_files" in task.error
 
 
 def test_recover_requeues_and_blocks_interrupted_tasks(hub_config, service) -> None:

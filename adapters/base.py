@@ -58,6 +58,8 @@ class BaseAdapter(ABC):
             "2. 不得执行 git commit / git push / git checkout / git reset 等改变仓库历史的命令，Agent Hub 会代为提交与合并。",
             "3. 不得修改或删除既有测试来让门禁通过；如需新增测试，只能新增到白名单文件内。",
             "4. 保持现有公开接口与行为兼容，除非任务 Spec 明确要求变更。",
+            "5. 遵循仓库的行尾与编码约定（如 .gitattributes 要求 LF 时必须使用 LF，不要引入 CRLF）；"
+            "保存文件前确认编码为 UTF-8。",
             "",
             "## 文件白名单",
             *[f"- `{path}`" for path in task.allowed_files],
@@ -86,6 +88,10 @@ class BaseAdapter(ABC):
         return prompt_path
 
     # ------------------------------------------------------------------ 命令模板
+    def process_env(self, repo: RepoConfig) -> dict[str, str]:
+        """执行器子进程环境变量：仓库级 env 与适配器 env 合并，适配器优先。"""
+        return {**repo.env, **self.settings.env}
+
     def render_command(self, task: Task, repo: RepoConfig, prompt_path: Path) -> str:
         template = self.settings.cmd_template
         if not template:

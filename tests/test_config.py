@@ -27,6 +27,9 @@ def test_load_valid_config(hub_config, repo: Path) -> None:
     assert hub_config.system.max_auto == 2
     assert hub_config.system.debounce_ms == 50
     assert hub_config.system.adapters["dsh"].cmd_template
+    assert hub_config.system.adapters["dsh"].env == {
+        "DSH_PERMISSION_MODE": "danger-full-access"
+    }
     assert hub_config.system.adapters["workbuddy"].mode == "handoff"
 
 
@@ -91,6 +94,47 @@ def test_workbuddy_auto_requires_template(tmp_path: Path) -> None:
 def test_unknown_repo_lookup_message(hub_config) -> None:
     with pytest.raises(ConfigError, match="未知 repo_id"):
         hub_config.repo("nope")
+
+
+def test_adapter_env_must_be_mapping(tmp_path: Path) -> None:
+    root = tmp_path / "hub"
+    _write_yaml(root / "config" / "repos.yaml", {"repos": {"demo": {"path": "x"}}})
+    _write_yaml(
+        root / "config" / "system.yaml",
+        {"adapters": {"dsh": {"env": "not-a-mapping"}}},
+    )
+    with pytest.raises(ConfigError, match="adapters.dsh.env"):
+        HubConfig.load(root)
+
+
+def test_local_files_parsed(tmp_path: Path) -> None:
+    root = tmp_path / "hub"
+    _write_yaml(
+        root / "config" / "repos.yaml",
+        {
+            "repos": {
+                "demo": {
+                    "path": "x",
+                    "local_files": [".env.keys", "./config/.env"],
+                }
+            }
+        },
+    )
+    _write_yaml(root / "config" / "system.yaml", {})
+    config = HubConfig.load(root)
+    assert config.repos["demo"].local_files == (".env.keys", "config/.env")
+
+
+@pytest.mark.parametrize("bad", ["*.env", "/abs/.env", "../.env", "a/../../b"])
+def test_local_files_reject_invalid_paths(tmp_path: Path, bad: str) -> None:
+    root = tmp_path / "hub"
+    _write_yaml(
+        root / "config" / "repos.yaml",
+        {"repos": {"demo": {"path": "x", "local_files": [bad]}}},
+    )
+    _write_yaml(root / "config" / "system.yaml", {})
+    with pytest.raises(ConfigError, match="local_files"):
+        HubConfig.load(root)
 
 
 def test_deepseek_api_key_from_env(monkeypatch) -> None:
