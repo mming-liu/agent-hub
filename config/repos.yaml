@@ -18,7 +18,9 @@ repos:
       - .env.keys
       - .env
 
-  # 示例：按同样格式新增仓库。enabled: false 时只展示、不可派单。
+  # 说明：本项目的保护机制是「每个任务的 allowed_files 白名单」（门禁会拒绝任何越界改动），
+  # 不需要 protected_paths；不希望 Agent 改的文件，不要写进任务白名单即可。
+  # 注意：vuln-cli 目录在本机不存在，保持 enabled: false；如要托管请改 path 后自行启用。
   vuln-cli:
     path: C:/myFloders/git/vuln-cli
     default_branch: master

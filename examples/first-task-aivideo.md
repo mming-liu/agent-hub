@@ -60,3 +60,31 @@
 - `title`: `为 shared.rate_limit 的限流等待计算补充边界单元测试`
 - `allowed_files`: `["tests/shared/test_rate_limit.py"]`
 - 覆盖：`rate_limit_window(None/0/负数/120)`、`min_seconds` 覆盖、`compute_429_wait` 的服务端 retry-after 优先与最小等待/backoff。
+
+## 给 Gemini 的直接指令（复制粘贴）
+
+> 前提：`DEEPSEEK_API_KEY` 已配置为**用户级环境变量**，且 `start_daemon.ps1` 已启动守护进程。
+> 在任意已信任目录启动 `gemini`，把下面整段发给它。
+
+```text
+请帮我执行 Agent Hub 的首单试跑（零风险，只新增一个测试文件）。严格按以下步骤，任何一步都要先给我看摘要，不要自行批准：
+
+1. 先调用 list_repos，确认 aivideo 的 repo_id、path、default_branch、test_cmd 是否正常。
+2. 读取 C:\myFloders\git\agent-hub\examples\first-task-aivideo.md，使用其中「submit_task 参数」一节的内容创建任务：
+   - repo_id: aivideo
+   - title: 为 shared.error_fmt.parse_retry_after 补充边界单元测试
+   - executor: dsh
+   - allowed_files: ["tests/shared/test_error_fmt.py"]
+   - spec_markdown: 使用该文件中四要素 Spec 原文（第 2 节只能有 tests/shared/test_error_fmt.py）
+3. 调用 submit_task 之前，把下面内容展示给我确认：目标仓库、执行者、允许修改的文件白名单、验收标准、预计门禁命令（pytest 子集约 60 秒）。
+4. 我确认后调用 approve_task；之后每隔约 30 秒调用一次 get_task_status，状态变化用要点汇报，状态包括：
+   PENDING_APPROVAL / QUEUED / DISPATCHING / EXECUTING_AUTO / LOCAL_GATE / AI_REVIEW / READY_TO_MERGE / DONE / BLOCKED。
+5. 到达 READY_TO_MERGE 时，先给我看 gate.passed、review.passed / severity / summary、changed_files，等我明确批准后再调用 approve_task 合并。
+6. 如果进入 BLOCKED：把 error 和 last_feedback 原文贴给我，并提炼失败原因；不要自行重试、不要改 Spec、不要绕过批准流程。
+
+约束：
+- 不要直接修改本地任何文件，一切走 Agent Hub 任务。
+- 不要用「跑全量测试」替代门禁；门禁命令由 repos.yaml 决定。
+- 每一步 tool 调用后，把关键返回值（task_id / state / error）简要告诉我。
+```
+

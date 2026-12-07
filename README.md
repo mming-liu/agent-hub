@@ -121,6 +121,12 @@ repos:
 
 > `dsh` / `workbuddy` 若不在 PATH，请把 `cmd_template` 写成可执行文件绝对路径。
 > DSH 的 `cmd_template` 采用 `dsh headless "<提示词>"` 单次任务模式，`prompt_file` 是绝对路径。
+>
+> **配置字段以本文件与 `core/config.py` 为准**：节点名是 `adapters`（不是 `executors`），
+> `cmd_template` 是**字符串**（不是数组），分支字段是 `default_branch`（不是 `base_branch`）；
+> 本机真实 DSH 没有 `dsh run --prompt-file` 子命令（实测报 `profile "run" does not exist`），
+> 请勿套用其他项目的模板。权限保护由每个任务的 `allowed_files` 白名单强制执行，不需要
+> `protected_paths` / `lint_cmd` 之类的额外字段。
 > **Windows 沙箱说明**：本机 DSH 的 `workspace-write` 沙箱 runner 在 worktree 上执行命令时
 > 会报 `SetNamedSecurityInfoW failed (Win32 5): grantWrite(...)` 并拒绝所有 shell 命令，
 > 因此默认用 `DSH_PERMISSION_MODE=danger-full-access` 关闭 DSH 自身沙箱。隔离性仍由
