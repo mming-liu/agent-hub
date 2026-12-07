@@ -1,0 +1,9 @@
+PyYAML>=6.0
+filelock>=3.13
+watchdog>=4.0
+openai>=1.30
+# 固定 mcp 1.x：本项目的 MCP Server 基于 1.x 的 FastMCP 接口（2.x 已弃用该入口）。
+mcp>=1.2,<2
+pyperclip>=1.8
+winotify>=1.1; sys_platform == "win32"
+pytest>=8

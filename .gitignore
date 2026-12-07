@@ -1,0 +1,17 @@
+# 运行时产物
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Agent Hub 运行时目录
+state/
+logs/
+.worktrees/
+
+# 其它
+*.egg-info/
+.tmp/
+.DS_Store

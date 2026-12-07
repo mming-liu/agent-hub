@@ -1,0 +1,34 @@
+# Agent Hub 全局运行参数。
+concurrency:
+  # 同时自动执行的 DSH/WorkBuddy(CLI 模式) 任务上限。
+  max_auto: 2
+
+execution:
+  # 单次执行器子进程超时（秒）。
+  exec_timeout_sec: 1800
+  # 同一任务允许的最大执行次数，达到后熔断为 BLOCKED。
+  max_attempts: 2
+
+daemon:
+  # state/ 目录 meta.json 变更后的防抖窗口（毫秒）。
+  debounce_ms: 500
+
+review:
+  base_url: https://api.deepseek.com
+  model: deepseek-chat
+  timeout_sec: 180
+  # 送给盲审模型的 diff 最大字符数，超出截断。
+  max_diff_chars: 40000
+
+adapters:
+  # DSH 全自动执行器：{prompt_file} 会被替换为本次执行的 prompt 绝对路径。
+  dsh:
+    cmd_template: >-
+      dsh headless "请读取并严格执行 {prompt_file} 中的任务指令。只在当前工作目录内修改允许的文件；完成后用中文简要说明改动内容和已运行的测试。"
+  # Antigravity 为人工热交接，无需命令模板。
+  antigravity: {}
+  # WorkBuddy 双模：mode=auto 走 CLI 子进程，mode=handoff 走热交接。
+  workbuddy:
+    mode: handoff
+    cmd_template: >-
+      workbuddy --cwd "{worktree_path}" --prompt-file "{prompt_file}"

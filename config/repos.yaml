@@ -1,0 +1,17 @@
+# Agent Hub 托管仓库清单。
+# 每个仓库的 key 即 repo_id（MCP 工具 list_repos 返回、submit_task 传入）。
+repos:
+  aivideo:
+    path: C:/myFloders/git/aiVideo
+    default_branch: master
+    # 本地门禁命令：在工作树根目录执行，退出码 0 视为通过。
+    test_cmd: python -m pytest -q
+    test_timeout_sec: 900
+
+  # 示例：按同样格式新增仓库。enabled: false 时只展示、不可派单。
+  vuln-cli:
+    path: C:/myFloders/git/vuln-cli
+    default_branch: master
+    test_cmd: python -m pytest -q
+    test_timeout_sec: 600
+    enabled: false
