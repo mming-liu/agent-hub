@@ -444,3 +444,17 @@ MCP 6 个工具的完整状态跃迁与参数校验。
 4. **不可重复推进**：所有状态变更都经过 `StateStore.transition_task` 的 FileLock + `expected_version` 乐观锁。
 5. **熔断**：失败次数达到 `max_attempts` 立即 `BLOCKED`，不会无限重试烧 token；人工可通过 `reject_task` 恢复。
 6. **不自动 push**：合并只发生在本地主分支，推送远端由人工决定。
+
+## 10. 本机当前模型通道（2026-12-08）
+
+| 环节 | 模型通道 | 模型 | 凭据位置 |
+| --- | --- | --- | --- |
+| Gemini（大脑） | Google Gemini | Gemini CLI 默认 | Google OAuth |
+| DSH headless（执行器） | **OpenCode Go** | `deepseek-v4.1-flash` | DSH 凭据库 `OPENCODE_GO_API_KEY` |
+| 盲审 reviewer | **OpenCode Go** | `deepseek-v4.1-flash` | 用户环境 `AGENT_HUB_REVIEW_API_KEY` |
+| Agent Hub 本体 | 纯本地 Python（MCP / 文件 / Git / 子进程） | — | — |
+
+- 官方 DeepSeek 通道默认**不参与**；用户级 `DEEPSEEK_API_KEY` 已移除（它会覆盖 DSH 自己的凭据）。
+- 执行器切换的撤销方式：恢复 `~/.dsh/profiles/headless/cordis.patch.yml.bak.20261208-101152`。
+- 盲审切换的撤销方式：按 2.3.1 B 改回 `https://api.deepseek.com` + `DEEPSEEK_API_KEY`。
+- 两条通道均已用真实 E2E 验证：临时仓库任务 `DSH 执行 → 门禁 → OpenCode Go 盲审 → 合并 DONE`。
