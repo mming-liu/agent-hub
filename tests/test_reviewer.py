@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from types import SimpleNamespace
 
@@ -134,6 +135,41 @@ def test_review_without_api_key_fails_gracefully(reviewer_env, monkeypatch) -> N
     result = reviewer.review(_task(), reviewer_env.repos["demo"], "C:/worktree")
     assert result.passed is False
     assert result.error is not None and "DEEPSEEK_API_KEY" in result.error
+
+
+def test_reviewer_uses_configured_api_key_env_and_headers(reviewer_env, monkeypatch) -> None:
+    review_cfg = dataclasses.replace(
+        reviewer_env.system.review,
+        base_url="https://opencode.ai/inference/go/openai/v1",
+        model="deepseek-v4.1-flash",
+        api_key_env="AGENT_HUB_REVIEW_API_KEY",
+        extra_headers={"x-opencode-session": "agent-hub-review"},
+    )
+    config = dataclasses.replace(
+        reviewer_env,
+        system=dataclasses.replace(reviewer_env.system, review=review_cfg),
+    )
+    monkeypatch.setenv("AGENT_HUB_REVIEW_API_KEY", "oc_sk_test")
+    kwargs = Reviewer(config.paths, config)._client_kwargs()
+    assert kwargs["api_key"] == "oc_sk_test"
+    assert kwargs["base_url"] == "https://opencode.ai/inference/go/openai/v1"
+    assert kwargs["default_headers"] == {"x-opencode-session": "agent-hub-review"}
+
+
+def test_reviewer_reports_missing_configured_env(reviewer_env, monkeypatch) -> None:
+    review_cfg = dataclasses.replace(
+        reviewer_env.system.review,
+        api_key_env="AGENT_HUB_REVIEW_API_KEY",
+    )
+    config = dataclasses.replace(
+        reviewer_env,
+        system=dataclasses.replace(reviewer_env.system, review=review_cfg),
+    )
+    monkeypatch.delenv("AGENT_HUB_REVIEW_API_KEY", raising=False)
+    reviewer = Reviewer(config.paths, config)
+    result = reviewer.review(_task(), reviewer_env.repos["demo"], "C:/worktree")
+    assert result.passed is False
+    assert result.error is not None and "AGENT_HUB_REVIEW_API_KEY" in result.error
 
 
 def test_missing_prompt_file_fails(reviewer_env) -> None:

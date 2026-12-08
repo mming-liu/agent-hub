@@ -27,7 +27,7 @@ from filelock import FileLock, Timeout
 
 from adapters import BaseAdapter, create_adapter
 from adapters.base import AdapterError
-from core.config import HubConfig, deepseek_api_key
+from core.config import HubConfig, review_api_key
 from core.gate import GateResult, LocalGate
 from core.git_ops import (
     GitError,
@@ -679,8 +679,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         logger.info("加载配置完成 root=%s repos=%s", paths.root, ", ".join(sorted(config.repos)))
-        if not deepseek_api_key():
-            logger.warning("未配置 DEEPSEEK_API_KEY：AI 盲审将失败并熔断任务，请先在环境变量中配置")
+        review_cfg = config.system.review
+        if not review_api_key(review_cfg):
+            logger.warning(
+                "未配置盲审凭据环境变量 %s（base_url=%s）：AI 盲审将失败并熔断任务",
+                review_cfg.api_key_env,
+                review_cfg.base_url,
+            )
 
         daemon = Daemon(config)
         if args.once:

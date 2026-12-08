@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import HubConfig, RepoConfig, deepseek_api_key
+from .config import HubConfig, RepoConfig
 from .gate import GateResult
 from .git_ops import changed_files, diff_text
 from .models import Task
@@ -136,20 +137,29 @@ class Reviewer:
             raise RuntimeError(f"审查提示词文件不存在: {prompt_path}")
         return prompt_path.read_text(encoding="utf-8")
 
+    def _client_kwargs(self) -> dict[str, Any]:
+        key = os.environ.get(self.review_cfg.api_key_env, "").strip()
+        if not key:
+            raise RuntimeError(
+                f"{self.review_cfg.api_key_env} 未配置，无法执行 AI 盲审"
+                f"（base_url={self.review_cfg.base_url}, model={self.review_cfg.model}）"
+            )
+        kwargs: dict[str, Any] = {
+            "api_key": key,
+            "base_url": self.review_cfg.base_url,
+            "timeout": self.review_cfg.timeout_sec,
+            "max_retries": 1,
+        }
+        if self.review_cfg.extra_headers:
+            kwargs["default_headers"] = dict(self.review_cfg.extra_headers)
+        return kwargs
+
     def _resolve_client(self) -> Any:
         if self._client is not None:
             return self._client
-        api_key = deepseek_api_key()
-        if not api_key:
-            raise RuntimeError("DEEPSEEK_API_KEY 未配置，无法执行 AI 盲审")
         from openai import OpenAI
 
-        self._client = OpenAI(
-            api_key=api_key,
-            base_url=self.review_cfg.base_url,
-            timeout=self.review_cfg.timeout_sec,
-            max_retries=1,
-        )
+        self._client = OpenAI(**self._client_kwargs())
         return self._client
 
     # ------------------------------------------------------------------ 主流程

@@ -47,20 +47,23 @@ try {
     $dsh = Get-Command dsh -ErrorAction SilentlyContinue
     Check 'dsh 命令' ([bool]$dsh) $(if ($dsh) { $dsh.Source } else { '不在 PATH，请检查 DSH 安装' })
 
-    $key = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'Process')
+    $systemText = Get-Content (Join-Path $Root 'config\system.yaml') -Raw -Encoding UTF8
+    $reviewKeyEnv = 'DEEPSEEK_API_KEY'
+    if ($systemText -match 'api_key_env:\s*(\S+)') { $reviewKeyEnv = $Matches[1] }
+    $key = [Environment]::GetEnvironmentVariable($reviewKeyEnv, 'Process')
     $keySource = 'Process'
     if (-not $key) {
-        $key = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User')
+        $key = [Environment]::GetEnvironmentVariable($reviewKeyEnv, 'User')
         $keySource = 'User'
     }
-    Check 'DEEPSEEK_API_KEY' ([bool]$key) $(if ($key) { "已配置（$keySource，长度 $($key.Length)）" } else { '未配置：需用户级环境变量 + 新开终端' })
+    Check "盲审凭据 $reviewKeyEnv" ([bool]$key) $(if ($key) { "已配置（$keySource，长度 $($key.Length)）" } else { "未配置：需用户级环境变量 $reviewKeyEnv + 新开终端" })
 
     # 当前 shell 可能早于 Key 写入（继承的是旧环境），显式注入后再探活，避免子进程误报未配置。
-    if ($key) { $env:DEEPSEEK_API_KEY = $key }
+    if ($key) { Set-Item -Path "Env:$reviewKeyEnv" -Value $key }
 
     if (-not $SkipApiProbe -and $key) {
         & $Python 'scripts\check_key.py'
-        Check 'DeepSeek API 探活' ($LASTEXITCODE -eq 0)
+        Check '盲审通道探活' ($LASTEXITCODE -eq 0)
     }
 
     & $Python -m core.mcp_server --check *> $null

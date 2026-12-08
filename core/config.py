@@ -50,6 +50,10 @@ class ReviewConfig:
     model: str = "deepseek-chat"
     timeout_sec: int = 180
     max_diff_chars: int = 40000
+    #: 存放盲审凭据的环境变量名（官方 DeepSeek 或 OpenCode Go 网关均可）。
+    api_key_env: str = "DEEPSEEK_API_KEY"
+    #: 额外请求头，例如 OpenCode Go 网关要求的 x-opencode-session。
+    extra_headers: dict[str, str] = field(default_factory=dict)
 
 
 _ADAPTER_DEFAULTS: dict[str, AdapterConfig] = {
@@ -106,6 +110,12 @@ class HubConfig:
 
 def deepseek_api_key() -> str | None:
     key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    return key or None
+
+
+def review_api_key(review: ReviewConfig) -> str | None:
+    """按 review.api_key_env 读取盲审凭据（官方 DeepSeek 或 OpenCode Go 网关）。"""
+    key = os.environ.get(review.api_key_env, "").strip()
     return key or None
 
 
@@ -233,6 +243,13 @@ def _load_system(paths: HubPaths) -> SystemConfig:
     if workbuddy.mode == "auto" and not workbuddy.cmd_template:
         raise ConfigError("adapters.workbuddy.mode=auto 时必须配置 cmd_template")
 
+    raw_headers = review.get("extra_headers") or {}
+    if not isinstance(raw_headers, dict):
+        raise ConfigError("system.yaml 的 review.extra_headers 必须是映射")
+    api_key_env = str(review.get("api_key_env") or "DEEPSEEK_API_KEY").strip()
+    if not api_key_env:
+        raise ConfigError("system.yaml 的 review.api_key_env 不能为空")
+
     return SystemConfig(
         max_auto=_int(concurrency.get("max_auto"), 2, minimum=1, label="concurrency.max_auto"),
         exec_timeout_sec=_int(
@@ -249,6 +266,8 @@ def _load_system(paths: HubPaths) -> SystemConfig:
             max_diff_chars=_int(
                 review.get("max_diff_chars"), 40000, minimum=1000, label="review.max_diff_chars"
             ),
+            api_key_env=api_key_env,
+            extra_headers={str(key): str(value) for key, value in raw_headers.items()},
         ),
         adapters=adapters,
     )

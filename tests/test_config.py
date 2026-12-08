@@ -31,6 +31,10 @@ def test_load_valid_config(hub_config, repo: Path) -> None:
         "DSH_PERMISSION_MODE": "danger-full-access"
     }
     assert hub_config.system.adapters["workbuddy"].mode == "handoff"
+    review = hub_config.system.review
+    assert review.base_url == "https://api.deepseek.com"
+    assert review.api_key_env == "DEEPSEEK_API_KEY"
+    assert review.extra_headers == {}
 
 
 def test_relative_repo_path_resolves_against_root(tmp_path: Path) -> None:
@@ -104,6 +108,38 @@ def test_adapter_env_must_be_mapping(tmp_path: Path) -> None:
         {"adapters": {"dsh": {"env": "not-a-mapping"}}},
     )
     with pytest.raises(ConfigError, match="adapters.dsh.env"):
+        HubConfig.load(root)
+
+
+def test_review_channel_custom_config(tmp_path: Path) -> None:
+    root = tmp_path / "hub"
+    _write_yaml(root / "config" / "repos.yaml", {"repos": {"demo": {"path": "x"}}})
+    _write_yaml(
+        root / "config" / "system.yaml",
+        {
+            "review": {
+                "base_url": "https://opencode.ai/inference/go/openai/v1",
+                "model": "deepseek-v4.1-flash",
+                "api_key_env": "AGENT_HUB_REVIEW_API_KEY",
+                "extra_headers": {"x-opencode-session": "agent-hub-review"},
+            }
+        },
+    )
+    review = HubConfig.load(root).system.review
+    assert review.base_url == "https://opencode.ai/inference/go/openai/v1"
+    assert review.model == "deepseek-v4.1-flash"
+    assert review.api_key_env == "AGENT_HUB_REVIEW_API_KEY"
+    assert review.extra_headers == {"x-opencode-session": "agent-hub-review"}
+
+
+def test_review_extra_headers_must_be_mapping(tmp_path: Path) -> None:
+    root = tmp_path / "hub"
+    _write_yaml(root / "config" / "repos.yaml", {"repos": {"demo": {"path": "x"}}})
+    _write_yaml(
+        root / "config" / "system.yaml",
+        {"review": {"extra_headers": "not-a-mapping"}},
+    )
+    with pytest.raises(ConfigError, match="review.extra_headers"):
         HubConfig.load(root)
 
 

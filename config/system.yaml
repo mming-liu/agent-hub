@@ -14,11 +14,19 @@ daemon:
   debounce_ms: 500
 
 review:
-  base_url: https://api.deepseek.com
-  model: deepseek-chat
+  # 盲审走 aivideo 的 OpenCode Go 订阅额度（agent plan 的 key，计费源为 go allowance）。
+  # 切回 DeepSeek 官方：base_url=https://api.deepseek.com、model=deepseek-chat、
+  # api_key_env=DEEPSEEK_API_KEY，并删除 extra_headers。
+  base_url: https://opencode.ai/inference/go/openai/v1
+  model: deepseek-v4.1-flash
   timeout_sec: 180
   # 送给盲审模型的 diff 最大字符数，超出截断。
   max_diff_chars: 40000
+  # 凭据所在环境变量名（用户级），值来自 aivideo .env.keys 的 AGENT_PLAN_API_KEY。
+  api_key_env: AGENT_HUB_REVIEW_API_KEY
+  # OpenCode Go 网关要求会话头，任意稳定值即可。
+  extra_headers:
+    x-opencode-session: agent-hub-review
 
 adapters:
   # DSH 全自动执行器：{prompt_file} 会被替换为本次执行的 prompt 绝对路径。
