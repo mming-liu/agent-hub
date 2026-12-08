@@ -46,6 +46,11 @@ try {
 
     $dsh = Get-Command dsh -ErrorAction SilentlyContinue
     Check 'dsh 命令' ([bool]$dsh) $(if ($dsh) { $dsh.Source } else { '不在 PATH，请检查 DSH 安装' })
+    if ($dsh) {
+        $dshDump = (& dsh --dump-config --profile headless 2>&1) -join "`n"
+        $headlessUsesGo = [bool]($dshDump -match 'provider:\s*opencode-go')
+        Check 'DSH headless 模型通道' $headlessUsesGo $(if ($headlessUsesGo) { 'opencode-go（OpenCode Go 订阅）' } else { '不是 opencode-go，请检查 ~/.dsh/profiles/headless/cordis.patch.yml' })
+    }
 
     $systemText = Get-Content (Join-Path $Root 'config\system.yaml') -Raw -Encoding UTF8
     $reviewKeyEnv = 'DEEPSEEK_API_KEY'
