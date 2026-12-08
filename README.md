@@ -200,6 +200,19 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 应输出托管仓库列表与 6 个已注册工具名，退出码 0。stdio 模式下**严禁向 stdout 打印日志**，
 本项目所有日志写 `logs/daemon.log`（`--check` 的检查结果写 stderr）。
 
+### 4.4 一键就绪自检（推荐每次启动前跑）
+
+```powershell
+# 检查：虚拟环境 / 配置 / dsh 命令 / DEEPSEEK_API_KEY（含真实 API 探活）/
+#       MCP Server / 单元测试 / 守护进程 / Gemini MCP 配置；退出码=未就绪项数量
+.\scripts\check_ready.ps1
+
+# 只想验证 DeepSeek Key 是否可用（消耗约 1 token）
+.\.venv\Scripts\python.exe .\scripts\check_key.py
+```
+
+> 用户级环境变量写入后，必须**新开一个终端**再跑自检，否则新进程读不到 Key。
+
 ## 5. 在 Gemini 中注册 MCP Server
 
 先安装 Gemini CLI（见第 1 节），编辑 `C:\Users\<用户名>\.gemini\settings.json`（用户级）或项目级
@@ -240,6 +253,14 @@ gemini mcp list
 # 期望输出：✓ agent-hub: ... (stdio) - Connected
 ```
 
+> **首次使用 Gemini CLI 需要先登录**：直接运行 `gemini` 进入交互界面，按提示完成 Google
+> OAuth 浏览器授权。未登录时 `gemini -p "..."` 会**挂起等待认证**，这不是 MCP 故障。
+> 登录后可做一次工具调用验证：
+>
+> ```powershell
+> gemini --skip-trust -p "调用 agent-hub 的 list_repos，只输出每个仓库的 repo_id"
+> ```
+
 把手册第一部分（`agent_hub.md` 的「Gemini 大脑 System Prompt」）配置为 Gemini 系统指令或
 项目 `GEMINI.md`，即可获得「先查后派、先对齐再下发、追踪汇报、放行打回」的标准工作流。
 推荐写入全局 `~/.gemini/GEMINI.md`（本机已写入），这样在任何目录启动 Gemini 都是同一个大脑。
@@ -274,19 +295,22 @@ gemini mcp list
 ## 6. 验证清单
 
 ```powershell
-# 1) 全量测试
+# 1) 一键就绪自检（应先补齐 Key，然后新开终端再跑）
+.\scripts\check_ready.ps1
+
+# 2) 全量测试
 .\.venv\Scripts\python.exe -m pytest tests -q
 
-# 2) 守护进程自检（无任务时应正常退出，并生成 logs/daemon.log）
+# 3) 守护进程自检（无任务时应正常退出，并生成 logs/daemon.log）
 .\scripts\start_daemon.ps1 -Once
 
-# 3) MCP Server 自检（应列出 6 个工具）
+# 4) MCP Server 自检（应列出 6 个工具）
 .\.venv\Scripts\python.exe -m core.mcp_server --check
 
-# 4) Gemini MCP 连接自检（应显示 agent-hub - Connected）
+# 5) Gemini MCP 连接自检（应显示 agent-hub - Connected）
 gemini mcp list
 
-# 5) 在已信任目录启动 Gemini，输入 /mcp 确认 6 个工具在线；
+# 6) 在已信任目录启动 Gemini，输入 /mcp 确认 6 个工具在线；
 #    再说一句「调用 list_repos 看看当前托管了哪些仓库」验证闭环。
 ```
 
