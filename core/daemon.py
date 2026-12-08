@@ -23,6 +23,8 @@ from typing import Any, Callable
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
+from filelock import FileLock, Timeout
+
 from adapters import BaseAdapter, create_adapter
 from adapters.base import AdapterError
 from core.config import HubConfig, deepseek_api_key
@@ -638,6 +640,17 @@ class Daemon:
         return "\n".join(parts)
 
 
+def acquire_instance_lock(paths: HubPaths) -> FileLock | None:
+    """获取守护进程单实例锁；已有实例在运行（锁被占用）时返回 None。"""
+    paths.logs_dir.mkdir(parents=True, exist_ok=True)
+    lock = FileLock(str(paths.logs_dir / "daemon.lock"), timeout=0)
+    try:
+        lock.acquire()
+    except Timeout:
+        return None
+    return lock
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m core.daemon",
@@ -655,24 +668,36 @@ def main(argv: list[str] | None = None) -> int:
     paths = config.paths
     paths.ensure_runtime_dirs()
     setup_logging(paths, console=True)
-    logger.info("加载配置完成 root=%s repos=%s", paths.root, ", ".join(sorted(config.repos)))
-    if not deepseek_api_key():
-        logger.warning("未配置 DEEPSEEK_API_KEY：AI 盲审将失败并熔断任务，请先在环境变量中配置")
 
-    daemon = Daemon(config)
-    if args.once:
-        recovered = daemon.recover()
-        for task_id in recovered:
-            daemon.process_task(task_id)
-        logger.info("--once 处理完成，任务数=%s", len(recovered))
+    instance_lock = acquire_instance_lock(paths)
+    if instance_lock is None:
+        logger.error(
+            "检测到已有守护进程在运行（%s 被占用），本次不启动。如确认没有实例，可删除该锁文件后重试。",
+            paths.logs_dir / "daemon.lock",
+        )
         return 0
 
     try:
-        daemon.run_forever()
-    except KeyboardInterrupt:
-        logger.info("收到 Ctrl+C，守护进程退出")
-        daemon.stop()
-    return 0
+        logger.info("加载配置完成 root=%s repos=%s", paths.root, ", ".join(sorted(config.repos)))
+        if not deepseek_api_key():
+            logger.warning("未配置 DEEPSEEK_API_KEY：AI 盲审将失败并熔断任务，请先在环境变量中配置")
+
+        daemon = Daemon(config)
+        if args.once:
+            recovered = daemon.recover()
+            for task_id in recovered:
+                daemon.process_task(task_id)
+            logger.info("--once 处理完成，任务数=%s", len(recovered))
+            return 0
+
+        try:
+            daemon.run_forever()
+        except KeyboardInterrupt:
+            logger.info("收到 Ctrl+C，守护进程退出")
+            daemon.stop()
+        return 0
+    finally:
+        instance_lock.release()
 
 
 if __name__ == "__main__":

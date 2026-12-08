@@ -302,3 +302,18 @@ def test_daemon_start_and_stop(hub_config) -> None:
         assert (hub_config.paths.state_dir).exists()
     finally:
         daemon.stop()
+
+
+def test_instance_lock_prevents_duplicate_daemons(hub_config) -> None:
+    from core.daemon import acquire_instance_lock
+
+    first = acquire_instance_lock(hub_config.paths)
+    assert first is not None
+    try:
+        assert acquire_instance_lock(hub_config.paths) is None
+    finally:
+        first.release()
+
+    second = acquire_instance_lock(hub_config.paths)
+    assert second is not None
+    second.release()

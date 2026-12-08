@@ -55,6 +55,9 @@ try {
     }
     Check 'DEEPSEEK_API_KEY' ([bool]$key) $(if ($key) { "已配置（$keySource，长度 $($key.Length)）" } else { '未配置：需用户级环境变量 + 新开终端' })
 
+    # 当前 shell 可能早于 Key 写入（继承的是旧环境），显式注入后再探活，避免子进程误报未配置。
+    if ($key) { $env:DEEPSEEK_API_KEY = $key }
+
     if (-not $SkipApiProbe -and $key) {
         & $Python 'scripts\check_key.py'
         Check 'DeepSeek API 探活' ($LASTEXITCODE -eq 0)

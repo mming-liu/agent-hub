@@ -182,6 +182,10 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 
 日志：`logs/daemon.log`（同时输出控制台）。
 
+> 守护进程带**单实例锁**（`logs/daemon.lock`）：重复启动会自动拒绝并退出码 0，
+> 不会出现两个 watcher 同时推进任务。若确认没有实例但提示锁被占用，可删除该锁文件后重试。
+> （启动脚本拉起的 venv `python.exe` 会再拉起真实解释器，任务管理器里看到一对父子进程属正常。）
+
 ### 4.2 登录自启（Windows）
 
 ```powershell
