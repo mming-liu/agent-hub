@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     依次检查：虚拟环境、配置文件、dsh 命令、DEEPSEEK_API_KEY（可选真实 API 探活）、
-    MCP Server 自检、单元测试、守护进程、Gemini MCP 配置。
+    MCP Server 自检、单元测试、守护进程、Antigravity CLI（agy）与其 MCP 配置。
     退出码 = 未就绪项数量（0 表示 READY）。
 
 .PARAMETER SkipApiProbe
@@ -82,18 +82,23 @@ try {
     $daemon = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*core.daemon*' })
     Check '守护进程' ($daemon.Count -gt 0) $(if ($daemon.Count -gt 0) { "运行中 pid=$($daemon[0].ProcessId)" } else { '未运行：稍后执行 .\scripts\start_daemon.ps1' })
 
-    $settings = Join-Path $env:USERPROFILE '.gemini\settings.json'
+    # 唯一入口已从停服的 Gemini CLI 迁到 Antigravity CLI（agy）；
+    # agy 的全局 MCP 配置在 ~/.gemini/config/mcp_config.json，与桌面版共用。
+    $agyBin = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
+    Check 'Antigravity CLI (agy)' ((Test-Path $agyBin) -or [bool](Get-Command agy -ErrorAction SilentlyContinue)) $(if (Test-Path $agyBin) { $agyBin } else { '未安装：irm https://antigravity.google/cli/install.ps1 | iex' })
+
+    $agyMcp = Join-Path $env:USERPROFILE '.gemini\config\mcp_config.json'
     $hasMcp = $false
-    if (Test-Path $settings) {
+    if (Test-Path $agyMcp) {
         try {
-            $config = Get-Content $settings -Raw -Encoding UTF8 | ConvertFrom-Json
-            $hasMcp = [bool]$config.mcpServers.'agent-hub'
+            $mcpConfig = Get-Content $agyMcp -Raw -Encoding UTF8 | ConvertFrom-Json
+            $hasMcp = [bool]$mcpConfig.mcpServers.'agent-hub'
         }
         catch {
             # JSON 损坏会在下面按未配置处理
         }
     }
-    Check 'Gemini MCP 配置' $hasMcp '~/.gemini/settings.json -> agent-hub'
+    Check 'agy MCP 配置' $hasMcp '~/.gemini/config/mcp_config.json -> agent-hub'
 }
 finally {
     Pop-Location

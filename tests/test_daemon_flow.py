@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 
 from adapters.base import AdapterError, DispatchResult
 from conftest import FAIL_CMD, PASS_CMD, git, make_spec, transition_to, write_config
@@ -88,6 +89,39 @@ def _make_daemon(
         reviewer=reviewer or FakeReviewer(),
         adapter_factory=lambda executor: adapter or FakeAdapter(),
     )
+
+
+def test_config_reload_picks_up_new_repo_without_restart(tmp_path, repo) -> None:
+    """改 repos.yaml 后，守护进程不重启也能解析新仓库（原先是「未知 repo_id」熔断）。"""
+    root = write_config(tmp_path / "hub-reload", repo)
+    config = HubConfig.load(root)
+    config.paths.ensure_runtime_dirs()
+    daemon = _make_daemon(config)
+    assert set(daemon.config.repos) == {"demo"}
+    assert daemon.reload_config_if_changed() is False
+
+    repos_file = config.paths.repos_file
+    payload = yaml.safe_load(repos_file.read_text(encoding="utf-8"))
+    payload["repos"]["second"] = dict(payload["repos"]["demo"])
+    repos_file.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    assert daemon.reload_config_if_changed() is True
+    assert set(daemon.config.repos) == {"demo", "second"}
+    assert daemon.config.repo("second").repo_id == "second"
+    assert daemon.reload_config_if_changed() is False
+
+
+def test_broken_config_keeps_previous_repos(tmp_path, repo) -> None:
+    """配置写坏时不崩：沿用旧配置，只记日志。"""
+    root = write_config(tmp_path / "hub-reload-broken", repo)
+    config = HubConfig.load(root)
+    config.paths.ensure_runtime_dirs()
+    daemon = _make_daemon(config)
+
+    config.paths.repos_file.write_text("repos: [", encoding="utf-8")
+
+    assert daemon.reload_config_if_changed() is False
+    assert set(daemon.config.repos) == {"demo"}
 
 
 def test_normal_flow_from_pending_to_done(hub_config, service) -> None:

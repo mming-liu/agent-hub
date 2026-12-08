@@ -18,6 +18,21 @@ repos:
       - .env.keys
       - .env
 
+  wechat-ai-pipeline:
+    path: C:/myFloders/git/wechat-ai-pipeline
+    default_branch: main
+    # 依赖（bs4/httpx/feedparser/openai/...）只装在仓库自带的 venv 里，干净 worktree
+    # 没有 venv（被 .gitignore 忽略）；因此门禁直接复用主仓库的 venv 解释器，
+    # cwd 仍是 worktree（`python -m` 会把 cwd 放进 sys.path[0]，源码只读 worktree）。
+    # 54 条根目录 test_*.py 约 4s；test_spine_diag.py 由 conftest 排除。
+    # `--confcutdir .` 必须保留：worktree 位于 agent-hub/.worktrees/ 之下，
+    # pytest 默认会向上加载 agent-hub 根目录的 conftest.py（依赖 yaml），
+    # 导致 exit 4 假失败。confcutdir 钉在 worktree 根即可只加载本仓库 conftest。
+    test_cmd: >-
+      C:/myFloders/git/wechat-ai-pipeline/venv/Scripts/python.exe
+      -m pytest -q -p no:cacheprovider --confcutdir . .
+    test_timeout_sec: 300
+
   # 说明：本项目的保护机制是「每个任务的 allowed_files 白名单」（门禁会拒绝任何越界改动），
   # 不需要 protected_paths；不希望 Agent 改的文件，不要写进任务白名单即可。
   # 注意：vuln-cli 目录在本机不存在，保持 enabled: false；如要托管请改 path 后自行启用。

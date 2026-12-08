@@ -164,6 +164,11 @@ class StateStore:
                         f"任务 {task_id} 不允许从 {task.state.value} 跃迁到 {target.value}"
                     )
                 self._apply_updates(task, updates)
+                # ``error`` 只描述「当前为什么被熔断」。任务一旦离开 BLOCKED
+                # （人工打回重排、恢复、完成），旧错误就该清掉，否则详情里一直挂着
+                # 上一次的失败原因，会把排查方向带偏。
+                if target is not TaskState.BLOCKED and "error" not in updates:
+                    task.error = None
                 before = task.state
                 task.version += 1
                 task.state = target

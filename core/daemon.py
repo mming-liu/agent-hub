@@ -172,10 +172,68 @@ class Daemon:
         self._pool: ThreadPoolExecutor | None = None
         self._observer: Observer | None = None
         self._stop = threading.Event()
+        # 配置热加载：repos.yaml / system.yaml 变更后无需重启守护进程。
+        self._config_sig = self._config_signature()
+        self._config_lock = threading.Lock()
+        self._reviewer_injected = reviewer is not None
 
     # ------------------------------------------------------------------ 组装
     def _default_adapter(self, executor: str) -> BaseAdapter:
         return create_adapter(executor, self.config, self.paths, self.notifier)
+
+    # ------------------------------------------------------------------ 配置热加载
+    def _config_signature(self) -> tuple[int, int]:
+        """(repos.yaml, system.yaml) 的修改时间戳，用于判断配置是否需要重载。"""
+
+        def _stamp(path: Path) -> int:
+            try:
+                return path.stat().st_mtime_ns
+            except OSError:
+                return 0
+
+        return (_stamp(self.config.paths.repos_file), _stamp(self.config.paths.system_file))
+
+    def reload_config_if_changed(self) -> bool:
+        """配置文件变更时重载 HubConfig，返回是否发生了重载。
+
+        守护进程原先只在 ``main()`` 里加载一次配置：改了 repos.yaml 后，MCP Server
+        （每次调用都是新进程）能看到新仓库，守护进程却还拿着旧清单，派单 1.5 秒后
+        被熔断成「未知 repo_id」。这里在推进任务前比对时间戳，变了就重载。
+        配置写坏时保留旧配置继续服务，只记日志，不让整个守护进程停摆。
+        """
+        signature = self._config_signature()
+        if signature == self._config_sig:
+            return False
+        with self._config_lock:
+            if signature == self._config_sig:  # 并发的另一个线程已经重载过
+                return False
+            root = self.config.paths.root
+            try:
+                new_config = HubConfig.load(root)
+            except Exception:  # noqa: BLE001 - 配置写坏时沿用旧配置
+                logger.exception("配置热重载失败，继续沿用启动时的配置 root=%s", root)
+                self._config_sig = signature
+                return False
+            old_repos = set(self.config.repos)
+            new_repos = set(new_config.repos)
+            if new_config.system.max_auto != self.config.system.max_auto:
+                logger.warning(
+                    "并发上限 max_auto 由 %s 改为 %s，需重启守护进程才生效",
+                    self.config.system.max_auto,
+                    new_config.system.max_auto,
+                )
+            self.config = new_config
+            self.paths = new_config.paths
+            if not self._reviewer_injected:
+                self.reviewer = Reviewer(self.paths, new_config)
+            self._config_sig = signature
+            logger.info(
+                "配置已热重载 repos=%s 新增=%s 移除=%s",
+                ", ".join(sorted(new_repos)) or "-",
+                ", ".join(sorted(new_repos - old_repos)) or "-",
+                ", ".join(sorted(old_repos - new_repos)) or "-",
+            )
+            return True
 
     # ------------------------------------------------------------------ 崩溃恢复
     def recover(self) -> list[str]:
@@ -281,6 +339,7 @@ class Daemon:
     # ------------------------------------------------------------------ 状态机
     def process_task(self, task_id: str) -> TaskState:
         """在单次调用内尽可能推进任务，直到进入等待态或终结态。"""
+        self.reload_config_if_changed()
         for _ in range(MAX_STEPS_PER_TASK):
             task = self.store.load_task(task_id)
             state = task.state

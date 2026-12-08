@@ -144,6 +144,40 @@ def test_concurrent_transition_only_one_wins(store: StateStore) -> None:
     assert store.load_task(task.task_id).state is TaskState.DISPATCHING
 
 
+def test_error_cleared_when_leaving_blocked(store: StateStore) -> None:
+    """恢复/重排后不能把上一次的熔断原因继续挂在详情里。"""
+    task = _create(store)
+    queued = store.transition_task(task.task_id, TaskState.QUEUED, expected_version=task.version)
+    blocked = store.transition_task(
+        queued.task_id,
+        TaskState.BLOCKED,
+        expected_version=queued.version,
+        error="未知 repo_id: 'wechat-ai-pipeline'",
+    )
+    assert blocked.error == "未知 repo_id: 'wechat-ai-pipeline'"
+
+    revived = store.transition_task(
+        blocked.task_id,
+        TaskState.QUEUED,
+        expected_version=blocked.version,
+        reason="人工打回后重新排队",
+    )
+    assert revived.state is TaskState.QUEUED
+    assert revived.error is None
+
+
+def test_transition_can_still_set_explicit_error(store: StateStore) -> None:
+    """显式传入的 error 优先于「离开 BLOCKED 时清空」的默认行为。"""
+    task = _create(store)
+    queued = store.transition_task(
+        task.task_id,
+        TaskState.QUEUED,
+        expected_version=task.version,
+        error="排队时的临时说明",
+    )
+    assert queued.error == "排队时的临时说明"
+
+
 def test_list_tasks(store: StateStore) -> None:
     first = _create(store, title="任务一")
     second = _create(store, title="任务二")
